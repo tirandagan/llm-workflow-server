@@ -1,0 +1,111 @@
+{
+  "name": "mission_generation",
+  "description": "Generate comprehensive disaster preparedness mission plan with JSON output",
+  "version": "1.0.0",
+  "timeout": 300,
+  "steps": [
+    {
+      "id": "format_bundles",
+      "type": "transform",
+      "description": "Format product bundles for LLM context injection",
+      "display_name": "Formatting Bundles",
+      "error_mode": "continue",
+      "outputs": ["formatted_bundles"],
+      "config": {
+        "operation": "template",
+        "config": {
+          "source": "${input.bundles}",
+          "template": "Bundle ID: ${id}\nName: ${name}\nDescription: ${description}\nPrice: $${price}\nCategory: ${category}\n\n---\n\n"
+        }
+      }
+    },
+    {
+      "id": "join_bundles",
+      "type": "transform",
+      "description": "Join bundle data into single context string",
+      "display_name": "Joining Bundles",
+      "error_mode": "continue",
+      "outputs": ["bundle_context"],
+      "config": {
+        "operation": "join",
+        "config": {
+          "source": "${steps.format_bundles.formatted_bundles}",
+          "separator": ""
+        }
+      }
+    },
+    {
+      "id": "build_scenario_list",
+      "type": "transform",
+      "description": "Format scenarios into readable list",
+      "display_name": "Building Scenario List",
+      "error_mode": "continue",
+      "outputs": ["scenario_list"],
+      "config": {
+        "operation": "join",
+        "config": {
+          "source": "${input.formData.scenarios}",
+          "separator": ", "
+        }
+      }
+    },
+    {
+      "id": "build_user_message",
+      "type": "transform",
+      "description": "Build user message with form data summary",
+      "display_name": "Building User Message",
+      "error_mode": "fail",
+      "outputs": ["user_message"],
+      "config": {
+        "operation": "template",
+        "config": {
+          "template": "Generate a comprehensive disaster preparedness mission report as JSON.\n\n**SCENARIOS**: ${scenario_list}\n\n**LOCATION**: ${location_city}, ${location_state}\n**Climate Zone**: ${climate_zone}\n\n**FAMILY COMPOSITION** (${family_size} people):\n${family_details}\n\n**HOME TYPE**: ${home_type}\n\n**MOBILITY PLAN**: ${mobility}\n\n**PLANNING DURATION**: ${duration_days} days\n\nGenerate the complete mission report following the exact JSON output format specified. Include:\n1. Executive Summary (2-3 paragraphs with markdown)\n2. Risk Assessment (with all four subsections)\n3. Recommended Bundles (3-4 bundles with full analysis - ONLY use bundle IDs from the AVAILABLE BUNDLES list)\n4. Survival Skills Needed (3-7 skills)\n5. Simulation (structured for ${duration_days} days with proper granularity)\n6. Next Steps (3-5 actionable items)\n\nIMPORTANT: Return ONLY the JSON object, no markdown code fences, no explanations.",
+          "variables": {
+            "scenario_list": "${steps.build_scenario_list.scenario_list}",
+            "location_city": "${input.formData.location.city}",
+            "location_state": "${input.formData.location.state}",
+            "climate_zone": "${input.formData.location.climateZone}",
+            "family_size": "${input.formData.familySize}",
+            "family_details": "${input.familyDetails}",
+            "home_type": "${input.formData.homeType}",
+            "mobility": "${input.mobility}",
+            "duration_days": "${input.formData.durationDays}"
+          }
+        }
+      }
+    },
+    {
+      "id": "generate_mission_plan",
+      "type": "llm",
+      "error_mode": "fail",
+      "outputs": ["mission_plan"],
+      "config": {
+        "model": "anthropic/claude-3.5-sonnet",
+        "prompt_template": "mission-generation/mega-prompt.md",
+        "temperature": 0.7,
+        "max_tokens": 16000,
+        "variables": {
+          "location": "${input.formData.location.city}, ${input.formData.location.state}",
+          "climate_zone": "${input.formData.location.climateZone}",
+          "family_size": "${input.formData.familySize}",
+          "duration_days": "${input.formData.durationDays}",
+          "bundle_context": "${steps.join_bundles.bundle_context}",
+          "user_message": "${steps.build_user_message.user_message}"
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "mission_plan": "${steps.generate_mission_plan.mission_plan}",
+    "llm_usage": "${steps.generate_mission_plan.llm_usage}",
+    "form_data": "${input.formData}",
+    "cost_data": {
+      "provider": "openrouter",
+      "model": "anthropic/claude-3.5-sonnet",
+      "input_tokens": "${steps.generate_mission_plan.llm_usage.input_tokens}",
+      "output_tokens": "${steps.generate_mission_plan.llm_usage.output_tokens}",
+      "total_tokens": "${steps.generate_mission_plan.llm_usage.total_tokens}",
+      "cost_usd": "${steps.generate_mission_plan.llm_usage.cost_usd}"
+    }
+  }
+}
